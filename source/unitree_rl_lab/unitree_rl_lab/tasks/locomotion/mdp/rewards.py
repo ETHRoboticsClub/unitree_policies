@@ -375,27 +375,83 @@ def backflip_progress(
     upright_bonus: float = 0.0,  # disabled
     air_only: bool = True,
     landing_window_s: float = 0.6,
+    single_flip_only: bool = True,  # NEW: stop rewarding after one flip
 ):
-    """Axis-aware progress in [0,1]; only counts in air if air_only=True."""
-    angle = _axis_angle_from_up(env, axis)
+    """Axis-aware progress in [0,1]; only counts in air if air_only=True.
 
+    If single_flip_only=True, stops giving progress rewards after the robot
+    completes one flip (went upside down, then landed upright).
+    """
+    # Initialize state tracking for single flip mode
+    if single_flip_only:
+        if not hasattr(env, "_backflip_progress_state"):
+            env._backflip_progress_state = {
+                "flip_completed": torch.zeros(
+                    env.num_envs, dtype=torch.bool, device=env.device
+                ),
+                "saw_upside_down": torch.zeros(
+                    env.num_envs, dtype=torch.bool, device=env.device
+                ),
+                "max_progress_this_flip": torch.zeros(
+                    env.num_envs, dtype=torch.float32, device=env.device
+                ),
+            }
+
+        # Reset on episode start
+        at_reset = env.episode_length_buf == 0
+        if at_reset.any():
+            env._backflip_progress_state["flip_completed"][at_reset] = False
+            env._backflip_progress_state["saw_upside_down"][at_reset] = False
+            env._backflip_progress_state["max_progress_this_flip"][at_reset] = 0.0
+
+    angle = _axis_angle_from_up(env, axis)
     progress = torch.clamp(1.0 - (angle / math.pi), 0.0, 1.0)
-    # ----------------------
 
     if air_only:
         contact_sensor = env.scene.sensors[sensor_cfg.name]
-
         foot_f = contact_sensor.data.net_forces_w[:, sensor_cfg.body_ids, :].norm(
             dim=-1
         )
-
-        airborne = (foot_f < 1.0).all(dim=1)  # <-- 'foot_f' est maintenant défini
+        airborne = (foot_f < 1.0).all(dim=1)
+        on_feet = (foot_f > 1.0).all(dim=1)
         last_air = (
             contact_sensor.data.last_air_time[:, sensor_cfg.body_ids].min(dim=1).values
         )
         is_real_jump = last_air >= min_airtime_for_progress
 
         progress = progress * airborne.float() * is_real_jump.float()
+
+        if single_flip_only:
+            state = env._backflip_progress_state
+
+            # Track if we've been upside down (progress > 0.85 means nearly inverted)
+            state["saw_upside_down"] |= airborne & (progress > 0.85)
+
+            # Track max progress achieved this flip
+            state["max_progress_this_flip"] = torch.maximum(
+                state["max_progress_this_flip"], progress
+            )
+
+            # Check if robot is now upright (gravity pointing down)
+            up_b = env.scene["robot"].data.projected_gravity_b
+            upright = up_b[:, 2] >= 0.85
+
+            # Mark flip as completed: was upside down, now on feet and upright
+            just_completed = (
+                state["saw_upside_down"]
+                & on_feet
+                & upright
+                & is_real_jump
+                & ~state["flip_completed"]
+            )
+            state["flip_completed"] |= just_completed
+
+            # Reset upside-down tracker after completing flip
+            state["saw_upside_down"][just_completed] = False
+            state["max_progress_this_flip"][just_completed] = 0.0
+
+            # Zero out progress if flip already completed
+            progress = progress * (~state["flip_completed"]).float()
 
     return progress
 

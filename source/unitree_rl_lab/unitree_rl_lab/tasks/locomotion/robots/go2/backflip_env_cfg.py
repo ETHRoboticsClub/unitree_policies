@@ -311,6 +311,7 @@ class RewardsCfg:
             "air_only": True,
             "landing_window_s": 0.6,
             "min_airtime_for_progress": 0.1,
+            "single_flip_only": True,  # Stop rewarding after first flip!
         },
     )
 
@@ -326,10 +327,10 @@ class RewardsCfg:
     # ========================
     # POST-LANDING STABILIZATION
     # ========================
-    # Reward staying upright after landing
+    # Reward staying upright after landing - BIG reward for stable standing
     post_land_upright = RewTerm(
         func=mdp.post_land_upright,
-        weight=3.0,
+        weight=8.0,  # Increased from 3.0 - make standing very rewarding
         params={
             "sensor_cfg": SceneEntityCfg("contact_forces", body_names=".*_foot"),
             "min_airtime_s": 0.1,
@@ -340,7 +341,7 @@ class RewardsCfg:
     # Penalize horizontal drift after landing
     post_land_base_vel = RewTerm(
         func=mdp.post_land_base_velocity_penalty,
-        weight=-1.5,
+        weight=-3.0,  # Increased from -1.5
         params={
             "sensor_cfg": SceneEntityCfg("contact_forces", body_names=".*_foot"),
             "min_airtime_s": 0.1,
@@ -351,7 +352,7 @@ class RewardsCfg:
     # Penalize wobbling/angular velocity after landing
     post_land_ang_vel = RewTerm(
         func=mdp.post_land_ang_velocity_penalty,
-        weight=-0.8,
+        weight=-2.0,  # Increased from -0.8
         params={
             "sensor_cfg": SceneEntityCfg("contact_forces", body_names=".*_foot"),
             "min_airtime_s": 0.1,
@@ -362,7 +363,7 @@ class RewardsCfg:
     # Encourage returning to default stance after landing
     post_land_stance = RewTerm(
         func=mdp.post_land_default_stance,
-        weight=-0.5,  # Negative because function returns error (lower = better)
+        weight=-1.0,  # Increased from -0.5
         params={
             "sensor_cfg": SceneEntityCfg("contact_forces", body_names=".*_foot"),
             "min_airtime_s": 0.1,
@@ -370,10 +371,10 @@ class RewardsCfg:
         },
     )
 
-    # Penalize attempting a second flip
+    # Penalize attempting a second flip - MASSIVE penalty
     second_flip_penalty = RewTerm(
         func=mdp.penalize_second_flip,
-        weight=-20.0,  # Strong penalty to prevent second flip
+        weight=-50.0,  # Increased from -20.0 - very strong penalty
         params={
             "sensor_cfg": SceneEntityCfg("contact_forces", body_names=".*_foot"),
             "axis": "pitch",
