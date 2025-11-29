@@ -424,8 +424,9 @@ def backflip_progress(
         if single_flip_only:
             state = env._backflip_progress_state
 
-            # Track if we've been upside down (progress > 0.85 means nearly inverted)
-            state["saw_upside_down"] |= airborne & (progress > 0.85)
+            # Track if we've been upside down (progress < 0.15 means nearly inverted)
+            # progress = 1 - angle/π, so low progress = high angle = upside down
+            state["saw_upside_down"] |= airborne & (progress < 0.15)
 
             # Track max progress achieved this flip
             state["max_progress_this_flip"] = torch.maximum(
@@ -487,8 +488,9 @@ def successful_backflip(
     airborne = (foot_f < 1.0).all(dim=1)
     on_feet_now = (foot_f > 1.0).all(dim=1)
 
-    angle = _axis_angle_from_up(env, axis)  # [0, π]
-    env._flip_state["seen_upside_down"] |= airborne & (angle <= 0.1 * math.pi)
+    angle = _axis_angle_from_up(env, axis)  # [0, π] where 0=upright, π=upside down
+    # Detect when robot is nearly upside down (within ~18° of inverted)
+    env._flip_state["seen_upside_down"] |= airborne & (angle >= 0.9 * math.pi)
 
     # Jumped & stable landing window
     last_air = (
@@ -723,9 +725,9 @@ def penalize_second_flip(
     airborne = (foot_f < 1.0).all(dim=1)
     on_feet = (foot_f > 1.0).all(dim=1)
 
-    # Check if upside down
+    # Check if upside down (angle=0 is upright, angle=π is upside down)
     angle = _axis_angle_from_up(env, axis)
-    upside_down = angle <= 0.15 * math.pi  # within ~27 deg of upside down
+    upside_down = angle >= 0.85 * math.pi  # within ~27 deg of upside down
 
     # Track: saw upside down while airborne
     env._seen_upside_down_once |= airborne & upside_down
@@ -752,3 +754,103 @@ def penalize_second_flip(
     penalty = airborne.float() * env._one_flip_done.float()
 
     return penalty
+
+
+# ============================================================================
+# SINGLE-FLIP GATED REWARDS
+# These versions stop rewarding after one flip is complete
+# ============================================================================
+
+
+def _get_flip_completed_mask(env, sensor_cfg: SceneEntityCfg, axis: str = "pitch"):
+    """
+    Helper to check if a flip has been completed.
+    Uses shared state with backflip_progress (single_flip_only mode).
+    Returns a boolean tensor: True if flip is done, False otherwise.
+    """
+    # Check if backflip_progress state exists (it should if using single_flip_only)
+    if hasattr(env, "_backflip_progress_state"):
+        return env._backflip_progress_state["flip_completed"]
+
+    # Fallback: check penalize_second_flip state
+    if hasattr(env, "_one_flip_done"):
+        return env._one_flip_done
+
+    # No state exists yet - flip not completed
+    return torch.zeros(env.num_envs, dtype=torch.bool, device=env.device)
+
+
+def feet_air_time_single_flip(
+    env,
+    sensor_cfg: SceneEntityCfg,
+    command_name: str,
+    threshold: float,
+) -> torch.Tensor:
+    """
+    Reward feet air time, but ONLY before the first flip is completed.
+    After flip is done, returns 0.
+    """
+    # Get the base reward
+    contact_sensor: ContactSensor = env.scene.sensors[sensor_cfg.name]
+
+    # Sum of air times for all feet
+    air_time = contact_sensor.data.current_air_time[:, sensor_cfg.body_ids]
+    # Reward if air time exceeds threshold
+    reward = torch.sum((air_time - threshold).clip(min=0.0), dim=1)
+
+    # Gate: zero out if flip is completed
+    flip_done = _get_flip_completed_mask(env, sensor_cfg)
+    return reward * (~flip_done).float()
+
+
+def pitch_rate_air_single_flip(
+    env,
+    sensor_cfg: SceneEntityCfg,
+    axis: str = "pitch",
+) -> torch.Tensor:
+    """
+    Reward pitch rotation rate while airborne, but ONLY before first flip is completed.
+    """
+    asset = env.scene["robot"]
+
+    # Get angular velocity in body frame
+    if axis == "pitch":
+        ang_vel = torch.abs(asset.data.root_ang_vel_b[:, 1])  # pitch is Y
+    elif axis == "roll":
+        ang_vel = torch.abs(asset.data.root_ang_vel_b[:, 0])  # roll is X
+    else:
+        ang_vel = torch.abs(asset.data.root_ang_vel_b[:, 2])  # yaw is Z
+
+    # Check if airborne
+    contact_sensor = env.scene.sensors[sensor_cfg.name]
+    foot_f = contact_sensor.data.net_forces_w[:, sensor_cfg.body_ids, :].norm(dim=-1)
+    airborne = (foot_f < 1.0).all(dim=1)
+
+    reward = ang_vel * airborne.float()
+
+    # Gate: zero out if flip is completed
+    flip_done = _get_flip_completed_mask(env, sensor_cfg)
+    return reward * (~flip_done).float()
+
+
+def upward_vel_air_single_flip(
+    env,
+    sensor_cfg: SceneEntityCfg,
+    asset_cfg: SceneEntityCfg = SceneEntityCfg("robot"),
+) -> torch.Tensor:
+    """
+    Reward upward velocity while airborne, but ONLY before first flip is completed.
+    """
+    asset = env.scene[asset_cfg.name]
+    zvel = torch.clamp(asset.data.root_lin_vel_w[:, 2], min=0.0)
+
+    # Check if airborne
+    contact_sensor = env.scene.sensors[sensor_cfg.name]
+    foot_f = contact_sensor.data.net_forces_w[:, sensor_cfg.body_ids, :].norm(dim=-1)
+    airborne = (foot_f < 1.0).all(dim=1)
+
+    reward = zvel * airborne.float()
+
+    # Gate: zero out if flip is completed
+    flip_done = _get_flip_completed_mask(env, sensor_cfg)
+    return reward * (~flip_done).float()

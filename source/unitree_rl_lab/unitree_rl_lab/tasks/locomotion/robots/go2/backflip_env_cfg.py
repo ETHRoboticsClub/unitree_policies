@@ -245,8 +245,9 @@ class ObservationsCfg:
 class RewardsCfg:
     """Rewards for jump → rotate → land backflip."""
 
+    # Use single-flip version: stops rewarding after first flip is complete
     feet_air_time = RewTerm(
-        func=mdp.feet_air_time,
+        func=mdp.feet_air_time_single_flip,
         weight=1.2,
         params={
             "sensor_cfg": SceneEntityCfg("contact_forces", body_names=".*_foot"),
@@ -261,8 +262,9 @@ class RewardsCfg:
         params={"sensor_cfg": SceneEntityCfg("contact_forces", body_names=".*_foot")},
     )
 
+    # Use single-flip version: stops rewarding after first flip is complete
     upward_vel_air = RewTerm(
-        func=mdp.upward_vel_air_airborne,
+        func=mdp.upward_vel_air_single_flip,
         weight=0.05,
         params={
             "sensor_cfg": SceneEntityCfg("contact_forces", body_names=".*_foot"),
@@ -290,9 +292,9 @@ class RewardsCfg:
         },
     )
 
-    # encourage actual pitch rotation speed in air
+    # Encourage pitch rotation speed in air - stops after first flip
     pitch_rate_air = RewTerm(
-        func=mdp.target_axis_rate_air,
+        func=mdp.pitch_rate_air_single_flip,
         weight=0.25,
         params={
             "sensor_cfg": SceneEntityCfg("contact_forces", body_names=".*_foot"),
