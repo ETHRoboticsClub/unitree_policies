@@ -75,7 +75,9 @@ class RobotSceneCfg(InteractiveSceneCfg):
         debug_vis=False,
         mesh_prim_paths=["/World/ground"],
     )
-    contact_forces = ContactSensorCfg(prim_path="{ENV_REGEX_NS}/Robot/.*", history_length=6, track_air_time=True)
+    contact_forces = ContactSensorCfg(
+        prim_path="{ENV_REGEX_NS}/Robot/.*", history_length=6, track_air_time=True
+    )
 
     # light
     sky_light = AssetBaseCfg(
@@ -107,8 +109,11 @@ class EventCfg:
     add_base_mass = EventTerm(
         func=mdp.randomize_rigid_body_mass,
         mode="startup",
-        params={"asset_cfg": SceneEntityCfg("robot", body_names="base"),
-                "mass_distribution_params": (-0.2, 0.2), "operation": "add"},
+        params={
+            "asset_cfg": SceneEntityCfg("robot", body_names="base"),
+            "mass_distribution_params": (-0.2, 0.2),
+            "operation": "add",
+        },
     )
 
     # reset
@@ -127,8 +132,14 @@ class EventCfg:
         mode="reset",
         params={
             "pose_range": {"x": (-0.2, 0.2), "y": (-0.2, 0.2), "yaw": (-0.1, 0.1)},
-            "velocity_range": {"x": (0.0, 0.0), "y": (0.0, 0.0), "z": (0.0, 0.0),
-                            "roll": (0.0, 0.0), "pitch": (0.0, 0.0), "yaw": (0.0, 0.0)},
+            "velocity_range": {
+                "x": (0.0, 0.0),
+                "y": (0.0, 0.0),
+                "z": (0.0, 0.0),
+                "roll": (0.0, 0.0),
+                "pitch": (0.0, 0.0),
+                "yaw": (0.0, 0.0),
+            },
         },
     )
 
@@ -150,14 +161,19 @@ class EventCfg:
 @configclass
 class CommandsCfg:
     """Define a dummy velocity command so reward terms that require a command_name do not crash."""
+
     # Use the same type as velocity env, but ranges ~0 ⇒ command ~0
     base_velocity = mdp.UniformLevelVelocityCommandCfg(
         asset_name="robot",
         resampling_time_range=(9999.0, 9999.0),
         rel_standing_envs=1.0,
         debug_vis=False,
-        ranges=mdp.UniformLevelVelocityCommandCfg.Ranges(lin_vel_x=(0.0, 0.0), lin_vel_y=(0.0, 0.0), ang_vel_z=(0.0, 0.0)),
-        limit_ranges=mdp.UniformLevelVelocityCommandCfg.Ranges(lin_vel_x=(0.0, 0.0), lin_vel_y=(0.0, 0.0), ang_vel_z=(0.0, 0.0)),
+        ranges=mdp.UniformLevelVelocityCommandCfg.Ranges(
+            lin_vel_x=(0.0, 0.0), lin_vel_y=(0.0, 0.0), ang_vel_z=(0.0, 0.0)
+        ),
+        limit_ranges=mdp.UniformLevelVelocityCommandCfg.Ranges(
+            lin_vel_x=(0.0, 0.0), lin_vel_y=(0.0, 0.0), ang_vel_z=(0.0, 0.0)
+        ),
     )
 
 
@@ -166,7 +182,11 @@ class ActionsCfg:
     """Action specs."""
 
     JointPositionAction = mdp.JointPositionActionCfg(
-        asset_name="robot", joint_names=[".*"], scale=0.8, use_default_offset=True, clip={".*": (-100.0, 100.0)}
+        asset_name="robot",
+        joint_names=[".*"],
+        scale=0.8,
+        use_default_offset=True,
+        clip={".*": (-100.0, 100.0)},
     )
 
 
@@ -176,10 +196,28 @@ class ObservationsCfg:
 
     @configclass
     class PolicyCfg(ObsGroup):
-        base_ang_vel = ObsTerm(func=mdp.base_ang_vel, scale=0.3, clip=(-100, 100), noise=Unoise(n_min=-0.2, n_max=0.2))
-        projected_gravity = ObsTerm(func=mdp.projected_gravity, clip=(-100, 100), noise=Unoise(n_min=-0.05, n_max=0.05))
-        joint_pos_rel = ObsTerm(func=mdp.joint_pos_rel, clip=(-100, 100), noise=Unoise(n_min=-0.01, n_max=0.01))
-        joint_vel_rel = ObsTerm(func=mdp.joint_vel_rel, scale=0.05, clip=(-100, 100), noise=Unoise(n_min=-1.5, n_max=1.5))
+        base_ang_vel = ObsTerm(
+            func=mdp.base_ang_vel,
+            scale=0.3,
+            clip=(-100, 100),
+            noise=Unoise(n_min=-0.2, n_max=0.2),
+        )
+        projected_gravity = ObsTerm(
+            func=mdp.projected_gravity,
+            clip=(-100, 100),
+            noise=Unoise(n_min=-0.05, n_max=0.05),
+        )
+        joint_pos_rel = ObsTerm(
+            func=mdp.joint_pos_rel,
+            clip=(-100, 100),
+            noise=Unoise(n_min=-0.01, n_max=0.01),
+        )
+        joint_vel_rel = ObsTerm(
+            func=mdp.joint_vel_rel,
+            scale=0.05,
+            clip=(-100, 100),
+            noise=Unoise(n_min=-1.5, n_max=1.5),
+        )
         last_action = ObsTerm(func=mdp.last_action, clip=(-100, 100))
         # --- FIX 1: Add time_phase observation ---
         time_phase = ObsTerm(func=mdp.episode_time_phase, clip=(-1, 1))
@@ -272,7 +310,7 @@ class RewardsCfg:
             "upright_bonus": 0.0,
             "air_only": True,
             "landing_window_s": 0.6,
-            "min_airtime_for_progress": 0.1
+            "min_airtime_for_progress": 0.1,
         },
     )
 
@@ -281,19 +319,70 @@ class RewardsCfg:
         weight=2.0,  # A good positive bonus for landing
         params={
             "sensor_cfg": SceneEntityCfg("contact_forces", body_names=".*_foot"),
-            "min_airtime_s": 0.1, # a short jump counts
+            "min_airtime_s": 0.1,  # a short jump counts
+        },
+    )
+
+    # ========================
+    # POST-LANDING STABILIZATION
+    # ========================
+    # Reward staying upright after landing
+    post_land_upright = RewTerm(
+        func=mdp.post_land_upright,
+        weight=3.0,
+        params={
+            "sensor_cfg": SceneEntityCfg("contact_forces", body_names=".*_foot"),
+            "min_airtime_s": 0.1,
+            "asset_cfg": SceneEntityCfg("robot"),
+        },
+    )
+
+    # Penalize horizontal drift after landing
+    post_land_base_vel = RewTerm(
+        func=mdp.post_land_base_velocity_penalty,
+        weight=-1.5,
+        params={
+            "sensor_cfg": SceneEntityCfg("contact_forces", body_names=".*_foot"),
+            "min_airtime_s": 0.1,
+            "asset_cfg": SceneEntityCfg("robot"),
+        },
+    )
+
+    # Penalize wobbling/angular velocity after landing
+    post_land_ang_vel = RewTerm(
+        func=mdp.post_land_ang_velocity_penalty,
+        weight=-0.8,
+        params={
+            "sensor_cfg": SceneEntityCfg("contact_forces", body_names=".*_foot"),
+            "min_airtime_s": 0.1,
+            "asset_cfg": SceneEntityCfg("robot"),
+        },
+    )
+
+    # Encourage returning to default stance after landing
+    post_land_stance = RewTerm(
+        func=mdp.post_land_default_stance,
+        weight=-0.5,  # Negative because function returns error (lower = better)
+        params={
+            "sensor_cfg": SceneEntityCfg("contact_forces", body_names=".*_foot"),
+            "min_airtime_s": 0.1,
+            "asset_cfg": SceneEntityCfg("robot"),
         },
     )
 
     # regularizers
-    base_linear_velocity = RewTerm(func=mdp.lin_vel_z_l2, weight=0.0)
+    base_linear_velocity = RewTerm(
+        func=mdp.lin_vel_z_l2, weight=-0.5
+    )  # Enable base velocity penalty
     joint_vel = RewTerm(func=mdp.joint_vel_l2, weight=-0.0008)
     joint_acc = RewTerm(func=mdp.joint_acc_l2, weight=-2.0e-7)
     joint_torques = RewTerm(func=mdp.joint_torques_l2, weight=-1.5e-4)
     action_rate = RewTerm(func=mdp.action_rate_l2, weight=-0.06)
     dof_pos_limits = RewTerm(func=mdp.joint_pos_limits, weight=-6.0)
     energy = RewTerm(func=mdp.energy, weight=-1.5e-5)
-    flat_orientation_l2 = RewTerm(func=mdp.flat_orientation_l2, weight=0.0)
+    flat_orientation_l2 = RewTerm(
+        func=mdp.flat_orientation_l2, weight=-0.8
+    )  # Enable orientation penalty
 
     feet_slide = RewTerm(
         func=mdp.feet_slide,
@@ -305,7 +394,7 @@ class RewardsCfg:
     )
     undesired_contacts = RewTerm(
         func=mdp.undesired_contacts,
-        weight=0.0,
+        weight=-1.0,  # Enable penalty for body contacts (curriculum will ramp this up)
         params={
             "threshold": 1,
             "sensor_cfg": SceneEntityCfg(
@@ -315,6 +404,7 @@ class RewardsCfg:
         },
     )
 
+
 @configclass
 class TerminationsCfg:
     """Done terms for acrobatics."""
@@ -322,38 +412,38 @@ class TerminationsCfg:
     time_out = DoneTerm(func=mdp.time_out, time_out=True)
 
     base_height = DoneTerm(
-        func=mdp.root_height_below_minimum,
-        params={"minimum_height": 0.05}
+        func=mdp.root_height_below_minimum, params={"minimum_height": 0.05}
     )
 
     bad_orientation = DoneTerm(
         func=mdp.bad_orientation,
-        params={"limit_angle": 1.0}
+        params={"limit_angle": 0.7},  # Tighter: ~40 deg (was 1.0 ~57deg)
     )
 
     successful_backflip = DoneTerm(
         func=mdp.successful_backflip,
         params={
             "sensor_cfg": SceneEntityCfg("contact_forces", body_names=".*_foot"),
-            "upright_tol_rad": 0.35,
+            "upright_tol_rad": 0.25,  # Tighter tolerance: ~14 degrees (was 0.35 ~20deg)
             "axis": "pitch",
             "min_airtime_s": 0.15,
-            "post_land_stable_s": 0.2,
+            "post_land_stable_s": 0.5,  # Require 0.5s stability (was 0.2s)
             "full_rotation_rad": 2.0 * math.pi,
         },
     )
 
+
 @configclass
 class CurriculumCfg:
-    """Augmente progressivement la difficulté."""
+    """Gradually increase difficulty."""
 
     undesired_contacts_penalty = CurrTerm(
         func=mdp.progressive_penalty_weight,
         params={
             "term_name": "undesired_contacts",
-            "start_weight": 0.0,    # Début : pas de pénalité
-            "end_weight": -3.0,     # Fin : forte pénalité
-            "num_steps": 1_000_000, # Sur 1M de pas
+            "start_weight": -1.0,  # Start with moderate penalty
+            "end_weight": -4.0,  # Ramp up to strong penalty
+            "num_steps": 1_000_000,  # Over 1M steps
         },
     )
 
@@ -366,7 +456,7 @@ class RobotEnvCfg(ManagerBasedRLEnvCfg):
 
     observations: ObservationsCfg = ObservationsCfg()
     actions: ActionsCfg = ActionsCfg()
-    commands: CommandsCfg = CommandsCfg()        # <-- IMPORTANT: register dummy command
+    commands: CommandsCfg = CommandsCfg()  # <-- IMPORTANT: register dummy command
 
     rewards: RewardsCfg = RewardsCfg()
     terminations: TerminationsCfg = TerminationsCfg()
