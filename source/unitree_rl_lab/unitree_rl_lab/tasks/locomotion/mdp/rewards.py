@@ -633,3 +633,66 @@ def post_land_default_stance(
 
     # Return negative error (so higher reward = closer to default)
     return joint_error * on_feet.float() * jumped.float()
+
+
+def penalize_second_flip(
+    env,
+    sensor_cfg: SceneEntityCfg,
+    axis: str = "pitch",
+    min_airtime_s: float = 0.15,
+) -> torch.Tensor:
+    """
+    Penalize jumping/rotation AFTER completing one flip.
+    Returns positive value when robot is airborne after having completed one flip.
+    Use with negative weight to discourage multiple flips.
+    """
+    # Initialize per-episode state
+    if not hasattr(env, "_one_flip_done"):
+        env._one_flip_done = torch.zeros(
+            env.num_envs, dtype=torch.bool, device=env.device
+        )
+        env._seen_upside_down_once = torch.zeros(
+            env.num_envs, dtype=torch.bool, device=env.device
+        )
+
+    # Reset on episode start
+    at_reset = env.episode_length_buf == 0
+    if at_reset.any():
+        env._one_flip_done[at_reset] = False
+        env._seen_upside_down_once[at_reset] = False
+
+    # Sensors
+    contact_sensor = env.scene.sensors[sensor_cfg.name]
+    foot_f = contact_sensor.data.net_forces_w[:, sensor_cfg.body_ids, :].norm(dim=-1)
+    airborne = (foot_f < 1.0).all(dim=1)
+    on_feet = (foot_f > 1.0).all(dim=1)
+
+    # Check if upside down
+    angle = _axis_angle_from_up(env, axis)
+    upside_down = angle <= 0.15 * math.pi  # within ~27 deg of upside down
+
+    # Track: saw upside down while airborne
+    env._seen_upside_down_once |= airborne & upside_down
+
+    # Track: completed one flip (was upside down, now landed upright)
+    up_b = env.scene["robot"].data.projected_gravity_b
+    upright = up_b[:, 2] >= 0.9  # roughly upright
+
+    last_air = (
+        contact_sensor.data.last_air_time[:, sensor_cfg.body_ids].min(dim=1).values
+    )
+    jumped = last_air >= min_airtime_s
+
+    # Mark flip as done when: jumped, saw upside down, now on feet and upright
+    just_completed = (
+        jumped & env._seen_upside_down_once & on_feet & upright & ~env._one_flip_done
+    )
+    env._one_flip_done |= just_completed
+
+    # Reset upside down tracker after completing flip
+    env._seen_upside_down_once[just_completed] = False
+
+    # Penalty: airborne AFTER completing one flip
+    penalty = airborne.float() * env._one_flip_done.float()
+
+    return penalty

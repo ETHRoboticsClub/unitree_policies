@@ -370,6 +370,17 @@ class RewardsCfg:
         },
     )
 
+    # Penalize attempting a second flip
+    second_flip_penalty = RewTerm(
+        func=mdp.penalize_second_flip,
+        weight=-20.0,  # Strong penalty to prevent second flip
+        params={
+            "sensor_cfg": SceneEntityCfg("contact_forces", body_names=".*_foot"),
+            "axis": "pitch",
+            "min_airtime_s": 0.15,
+        },
+    )
+
     # regularizers
     base_linear_velocity = RewTerm(
         func=mdp.lin_vel_z_l2, weight=-0.5
@@ -427,7 +438,7 @@ class TerminationsCfg:
             "upright_tol_rad": 0.25,  # Tighter tolerance: ~14 degrees (was 0.35 ~20deg)
             "axis": "pitch",
             "min_airtime_s": 0.15,
-            "post_land_stable_s": 0.5,  # Require 0.5s stability (was 0.2s)
+            "post_land_stable_s": 0.1,  # Terminate quickly after landing (was 0.5s)
             "full_rotation_rad": 2.0 * math.pi,
         },
     )
@@ -465,7 +476,7 @@ class RobotEnvCfg(ManagerBasedRLEnvCfg):
 
     def __post_init__(self):
         self.decimation = 4
-        self.episode_length_s = 6.0
+        self.episode_length_s = 3.0  # Shorter episode - only time for one flip
 
         self.sim.dt = 0.005
         self.sim.render_interval = self.decimation
